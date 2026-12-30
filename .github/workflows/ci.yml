@@ -33,6 +33,13 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -t job-finder:test .
       - run: |
-          docker run -d --rm --name job-finder -p 127.0.0.1:8000:8000 job-finder:test
-          curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/api/health
-          docker stop job-finder
+          docker run -d --name job-finder -p 127.0.0.1:8000:8000 job-finder:test
+          trap 'docker rm -f job-finder' EXIT
+          for attempt in {1..20}; do
+            if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8000/api/health; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs job-finder
+          exit 1
