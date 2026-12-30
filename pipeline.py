@@ -2,15 +2,14 @@
 import asyncio
 import sqlite3
 import uuid
-from sources import collect, validate_board
+from sources import collect, canonical_boards
 from store import Conflict
 
 
 async def run(store, boards, client=None):
     if not 1 <= len(boards) <= 20:
         raise ValueError("Choose 1 to 20 boards")
-    for spec in boards:
-        validate_board(spec)
+    boards = canonical_boards(boards)
     with store.lock(str(uuid.uuid4())):
         reports = []
         for batch in await collect(boards, client):

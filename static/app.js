@@ -291,9 +291,10 @@ async function saveConfig(sync) {
   try {
     if (sync && !boards.length) throw new Error("Add at least one employer board.");
     settings=await api("preferences","PUT",{boards,skills:$("skills").value,interval:Number($("interval").value)});
+    $("boards").value=settings.boards.join("\n");
     if (sync) {
       $("syncReport").textContent="Fetching employer feeds…";
-      const result=await api("sync","POST",{boards});
+      const result=await api("sync","POST",{boards:settings.boards});
       $("syncReport").replaceChildren(...result.boards.map(report));
       mode="live";
       chooseTab("search");

@@ -19,7 +19,7 @@ from pipeline import run
 from models import build_job, normalize_link, explain
 from workflow import configure, lifespan_for, inbox, acknowledge, save_watch, calendar
 from search import Search, search
-from sources import validate_board
+from sources import canonical_boards
 from store import Store, Conflict
 
 ROOT = Path(__file__).resolve().parent
@@ -130,9 +130,7 @@ def create_app(db_path=None, client=None):
 
     @app.put("/api/preferences")
     def save_preferences(payload: Preferences):
-        for board in payload.boards:
-            validate_board(board)
-        configure(store, list(dict.fromkeys(payload.boards)), payload.skills.strip(), payload.interval)
+        configure(store, canonical_boards(payload.boards), payload.skills.strip(), payload.interval)
         return preferences()
 
     @app.post("/api/searches")

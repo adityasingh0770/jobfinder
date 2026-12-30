@@ -4,6 +4,7 @@ from email.utils import parsedate_to_datetime
 import json
 import random
 import re
+from urllib.parse import urlsplit
 import httpx
 from models import build_job, now
 
@@ -17,8 +18,36 @@ PAGE_SIZE = 100
 MAX_PAGES = 50
 
 
+BOARD_HOSTS = {
+    "boards.greenhouse.io": "greenhouse",
+    "job-boards.greenhouse.io": "greenhouse",
+    "jobs.lever.co": "lever",
+    "jobs.ashbyhq.com": "ashby",
+}
+
+
+def canonical_boards(boards):
+    """Extract only provider and slug. Never request or persist the pasted URL."""
+    unique = {}
+    for index, spec in enumerate(boards, 1):
+        try:
+            spec = spec.strip()
+            if spec.lower().startswith("https://"):
+                parts = urlsplit(spec)
+                provider = BOARD_HOSTS[parts.netloc.lower()]
+                slug = parts.path.split("/")[1]
+                if provider == "greenhouse" and slug == "embed":
+                    raise ValueError("Embedded board")
+                spec = f"{provider}:{slug}"
+            validate_board(spec)
+        except (KeyError, IndexError, ValueError):
+            raise ValueError(f"Board {index} needs a provider:company ID or a supported HTTPS board link.") from None
+        unique[spec] = None
+    return list(unique)
+
+
 def validate_board(spec):
-    provider, slug = spec.split(":", 1)
+    provider, _, slug = spec.partition(":")
     if provider not in PROVIDERS or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", slug):
         raise ValueError("Expected a supported provider and board slug")
     return provider, slug
@@ -132,7 +161,7 @@ async def read_board(spec, client, stats, sleep):
 async def collect(boards, client=None, sleep=asyncio.sleep):
     owned = client is None
     client = client or httpx.AsyncClient(timeout=httpx.Timeout(15, connect=5),
-                                        headers={"User-Agent": "JobFinder/2.0 (public ATS feeds)"})
+                                        headers={"User-Agent": "JobFinder/3.0 (public ATS feeds)"})
     gate = asyncio.Semaphore(4)
 
     async def get(spec):

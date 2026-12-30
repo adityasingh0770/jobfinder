@@ -27,6 +27,16 @@ Identity cannot be guaranteed when both ID and link change. Shared generic caree
 
 Lever uses pages of 100 with a 50-page cap. Fetches have a 60-second per-board budget including retries. The request does not launch a persistent worker. Large feeds, local disk contention and network latency can delay results. A process interrupted between boards can leave earlier boards committed. Replaying a sync reconciles them separately.
 
+## Scheduling and inbox semantics
+
+The FastAPI lifespan starts a task that checks SQLite every 30 seconds. A disabled schedule makes no outbound requests. When a refresh is due, a writer transaction advances the next run once across workers. The normal sync lease excludes competing writers. The scheduler skips missed intervals and records the last outcome. A crash after a claim can defer the refresh until the following interval. A manual sync is always possible after lease expiry.
+
+Board links are parsed into provider and slug before storage. Only the supported API URL templates are fetched. Duplicate slugs and links collapse into one request per board per page. Pasted job URLs in manual entries are never requested by the server.
+
+Each saved search has an independent last-reviewed job ID. Creation and filter changes start at the current maximum ID. The inbox applies the saved filters to later IDs up to a fixed upper bound. Marking a group reviewed advances its cursor through that bound, so newer arrivals remain unread. This is a filtered view. An edited or reopened older job does not generate a fresh alert, and time-sensitive filters can hide unread matches. Existing searches from before this feature default to a cursor of zero.
+
+Calendar exports use all-day dates, stable per-job identifiers, revisions, escaped text and UTF-8 line folding. Titles and company names remain visible. Notes are omitted.
+
 ## Scoring
 
 The score orders results. It is neither a probability of selection nor a match percentage.
@@ -44,10 +54,14 @@ For example, an entry-level role published five hours ago with three of four pro
 | Endpoint | Purpose |
 | --- | --- |
 | GET /api/health | Check database access |
-| GET or PUT /api/preferences | Load or save skills and board IDs |
+| GET or PUT /api/preferences | Load or save skills, board IDs and refresh interval in minutes |
 | POST /api/skills | Extract local skill suggestions from pasted text |
 | POST /api/sync | Refresh up to twenty boards |
 | GET /api/runs | View the last fifty non-demo reports |
+| POST /api/capture | Add a single listing or return an existing job ID |
+| GET /api/inbox | Preview three matches per saved search, or page by name and offset, plus due follow-ups |
+| POST /api/inbox/read | Mark a search reviewed using its name and the returned through value |
+| GET /api/calendar.ics | Download open follow-ups for live or demo mode |
 | POST /api/import | Preview a CSV or append valid new records with commit=true |
 | POST /api/demo | Seed isolated fictional records once |
 | POST or DELETE /api/searches | Save named filters or remove a saved search |

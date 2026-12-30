@@ -134,3 +134,32 @@ class Workflow(unittest.TestCase):
         self.assertTrue(response.json()["ok"])
         self.assertEqual(self.api.get("/api/inbox").json()["due_count"],1)
         self.assertIn("Junior Python Developer",self.api.get("/api/calendar.ics").text)
+
+    def test_canonical_board_links(self):
+        boards = ["https://job-boards.greenhouse.io/airbnb/jobs/1?source=private",
+                  "https://boards.greenhouse.io/airbnb/", "greenhouse:airbnb",
+                  "https://jobs.lever.co/Example/abc/apply", "https://jobs.ashbyhq.com/acme"]
+        result = self.api.put("/api/preferences", json={"boards": boards})
+        self.assertEqual(result.json()["boards"], ["greenhouse:airbnb", "lever:Example", "ashby:acme"])
+        self.assertNotIn("private", str(self.store.settings()))
+
+    def test_unsupported_links_rejected_before_sync(self):
+        for spec in ("https://jobs.lever.co.evil.example/org", "https://example.org@jobs.lever.co/org",
+                     "http://jobs.ashbyhq.com/org", "https://boards.greenhouse.io/embed/job_app",
+                     "https://jobs.lever.co/", "https://jobs.lever.co/%2F", "https://jobs.lever.co/../"):
+            with self.subTest(spec=spec):
+                self.assertEqual(self.api.post("/api/sync",json={"boards":[spec]}).status_code,422)
+        self.assertFalse(self.store.runs())
+
+    def test_link_and_slug_use_one_provider_request(self):
+        calls = []
+        def feed(req):
+            calls.append(str(req.url))
+            return httpx.Response(200, json={"jobs":[]})
+        async def sync():
+            from pipeline import run
+            async with httpx.AsyncClient(transport=httpx.MockTransport(feed)) as client:
+                return await run(self.store, ["https://jobs.ashbyhq.com/x/123?private=1", "ashby:x"], client)
+        reports = asyncio.run(sync())
+        self.assertEqual(calls, ["https://api.ashbyhq.com/posting-api/job-board/x"])
+        self.assertEqual(reports[0]["board"], "ashby:x")

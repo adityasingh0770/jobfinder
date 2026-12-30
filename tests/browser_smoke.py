@@ -5,6 +5,7 @@ import socket
 from tempfile import TemporaryDirectory
 from threading import Thread
 from time import monotonic, sleep
+import httpx
 import uvicorn
 from playwright.sync_api import sync_playwright, expect
 
@@ -16,7 +17,12 @@ def server():
     with TemporaryDirectory() as tmp, socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-        site = uvicorn.Server(uvicorn.Config(create_app(Path(tmp)/"smoke.db"), log_level="warning"))
+        def feed(request):
+            assert str(request.url) == "https://boards-api.greenhouse.io/v1/boards/example/jobs?content=true"
+            return httpx.Response(200, json={"jobs":[{"id":123, "title":"Python Platform Developer",
+                "absolute_url":"https://example.org/listing", "company_name":"Fixture Co"}]})
+        client = httpx.AsyncClient(transport=httpx.MockTransport(feed))
+        site = uvicorn.Server(uvicorn.Config(create_app(Path(tmp)/"smoke.db", client), log_level="warning"))
         thread = Thread(target=site.run, kwargs={"sockets":[sock]}, daemon=True)
         thread.start()
         try:
@@ -29,6 +35,8 @@ def server():
         finally:
             site.should_exit = True
             thread.join(10)
+            import asyncio
+            asyncio.run(client.aclose())
 
 
 def main():
@@ -92,6 +100,20 @@ def main():
         page.locator('[data-tab="inbox"]').click()
         expect(page.locator("#messages")).to_contain_text("0 new")
         expect(page.locator("#dueList")).to_contain_text("Graduate Data Engineer")
+        page.locator("#syncOpen").click()
+        page.locator("#boards").fill("https://job-boards.greenhouse.io/example/jobs/123?src=test")
+        page.locator("#interval").select_option("60")
+        page.locator("#syncRun").click()
+        expect(page.locator("#syncReport")).to_contain_text("greenhouse:example · ok")
+        expect(page.locator("#boards")).to_have_value("greenhouse:example")
+        page.locator("#config [data-close]").click()
+        page.locator('[data-tab="runs"]').click()
+        expect(page.locator("#scheduleStatus")).to_contain_text("Next automatic refresh")
+        page.locator('[data-tab="inbox"]').click()
+        expect(page.locator("#messages")).to_contain_text("All new roles · 1 new")
+        page.get_by_role("button", name="Python Platform Developer").click()
+        expect(page.locator("#apply")).to_have_attribute("href", "https://example.org/listing")
+        page.locator("#detail [data-close]").click()
         page.set_viewport_size({"width":390,"height":844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert not errors, errors

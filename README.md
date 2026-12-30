@@ -21,18 +21,21 @@ python -m pip install -r requirements.txt
 python -m uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
-### Three-minute walkthrough
+### From a job search to a follow-up
 
-1. Choose **Try demo**. The eight fictional roles are isolated from live data. Their timestamps start when you first seed the demo.
-2. Open **Preferences**. Enter comma-separated skills such as `Python, SQL, PostgreSQL, Docker`, or paste resume text and review the extracted skills. Click **Save**.
-3. Choose **Rank by my skills**. Expand **Skills across these results** to see how many listings mention each skill. Open a role to see score components and missing keywords.
-4. Change the stage to **Saved** or **Applied**, set a follow-up date, add a note, and save. The **Applications** tab includes tracked roles even after they disappear from a feed.
-5. Exit demo. Use **Sync boards** to add company slugs or **Import CSV** to preview a tracker. Review partial failures under **Sync history**.
-6. Save a search, for example `Python, SQL` with locations `Mumbai, Bengaluru`. Keywords support any/all matching. Locations are comma-separated alternatives. **Export CSV** includes all filtered results, including private notes.
+For an offline tour after installation, choose **Try demo**. The eight fictional listings stay separate from live jobs. Choose **Exit demo** before setting up your search.
+
+1. In **Explore**, choose filters and **Save search**. Try `Python, SQL` with any-keyword matching and `Mumbai, Bengaluru` for location. Leave filters empty to see every new listing in your first sync.
+2. Open **Sync boards**. Paste a company board link or choose **Add examples**. Enter your skills or extract suggestions from pasted résumé text. Select an optional refresh interval and click **Save & sync**. Review each board's result, then close the dialog.
+3. Open **Inbox** to see matches added since you saved the search. Mark the group reviewed when finished. This clears the whole group, including later pages. **Explore** still shows existing jobs. Use **Rank by my skills** and expand **Skills across these results** to compare requirements.
+4. Open a role and check the **Employer listing**. Apply on the employer's website. Back in Job Finder, choose **Mark applied**, **Follow up in 7 days**, add a note and click **Save changes**. **Applications** retains tracked roles even if the feed drops them.
+5. Check **Inbox** for follow-ups and use **Download calendar** to import an all-day event for each open follow-up. The file omits notes. It is a snapshot, so later edits need to be reflected in your calendar separately.
+
+For an opening on any other site, use **Add job**. Paste the application link and enter the company and role. The server stores the details without fetching that URL. Adding an existing link reopens the original record. **Import CSV** previews a whole tracker. **Export CSV** includes private notes for all filtered matches.
 
 ## Where the jobs come from
 
-The three integrations use public company-scoped APIs. They require the employer's board identifier. Coverage depends on your configured boards. The examples in Preferences are starting points and may change or return errors.
+The three integrations use public company-scoped APIs. Paste an HTTPS link from `job-boards.greenhouse.io`, `boards.greenhouse.io`, `jobs.lever.co` or `jobs.ashbyhq.com`, or enter a board ID as shown below. A link to one posting on those hosts selects the employer's whole board. Coverage depends on your configured boards. The examples in Preferences are starting points and may change or return errors.
 
 | Source | Board input | Time used by the app |
 | --- | --- | --- |
@@ -56,12 +59,16 @@ Example,Graduate Developer,https://example.org/openings/1,"Mumbai, India","Pytho
 flowchart LR
   A[Greenhouse / Lever / Ashby] --> B[Async fetch and validation]
   B --> C[Normalize and classify]
-  F[CSV preview] --> C
+  F[CSV preview / Add job] --> C
+  T[Opt-in timer or CLI] --> B
   C --> D[(SQLite snapshots and applications)]
   D --> E[Filters and explainable ranking]
   P[Local skills profile] --> E
   E --> U[Dashboard]
   E --> X[CSV and CLI digest]
+  E --> I[Saved search inbox]
+  I --> U
+  D --> G[Follow-up calendar]
   U -->|Versioned edits| D
   B --> H[Sync history]
 ```
@@ -85,7 +92,9 @@ python manage.py check
 python manage.py backup my-backup.db
 ```
 
-The first command uses boards saved in Preferences. The digest prints up to ten results per saved live search, counts and follow-ups due. Use a local task scheduler or cron to invoke the sync command with an absolute path to the virtual environment's Python interpreter and manage.py. No schedule, messaging service or automatic application submission is enabled by default.
+**Automatic refresh** is off by default. Choose 30 minutes to one day in Preferences. The local server must be running, but you can close the browser. A missed interval triggers one refresh on restart. Check **Sync history** for the next run and board errors. Open **Inbox** or click **Refresh inbox** to see changes. There is no email delivery or automatic application submission.
+
+The first command uses boards saved in Preferences. The digest prints up to ten results per saved live search, counts and follow-ups due. To refresh when the server is stopped, use a local task scheduler or cron to invoke the sync command with an absolute path to the virtual environment's Python interpreter and manage.py.
 
 The default database is `data/jobs.sqlite3`. Set `JOBFINDER_DB` to change it. Use a fresh backup filename. To restore, stop the app, keep the existing database and its sidecar files together, and point `JOBFINDER_DB` at a copy of the verified backup before restarting. Keep backups private.
 
@@ -106,6 +115,8 @@ python -m pip install playwright
 python -m playwright install chromium
 python -m tests.browser_smoke
 ```
+
+For an independent public-feed check, run `python -m tests.live_feeds`. This requires internet access and uses a temporary database.
 
 API documentation is available at **http://127.0.0.1:8000/docs**. The browser workflow uses a temporary database. No job applications or emails are sent.
 
