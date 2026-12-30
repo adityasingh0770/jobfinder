@@ -159,8 +159,11 @@ class Store:
                           VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (iso(now()), *result.values()))
         return result
 
-    def rows(self, sample=None, archived=True, filters=None):
-        clauses, params = [], []
+    def rows(self, sample=None, archived=True, filters=None, after=0, through=None):
+        clauses, params = ["id>?"], [after]
+        if through is not None:
+            clauses.append("id<=?")
+            params.append(through)
         if sample is not None:
             clauses.append("sample=?")
             params.append(sample)

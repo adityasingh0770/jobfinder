@@ -33,7 +33,7 @@ BANDS = {"1h": {"1h"}, "24h": {"1h", "24h"}, "7d": {"1h", "24h", "7d"}, "unknown
 CLOSED = ("Rejected", "Withdrawn", "Offer")
 
 
-def search(store, query, at=None):
+def search(store, query, at=None, after=0, through=None):
     q = query
     current = at or now()
     today = current.astimezone().date().isoformat()
@@ -42,7 +42,7 @@ def search(store, query, at=None):
     locations = [s.strip().casefold() for s in q.location.split(",") if s.strip()]
     excludes = [s.strip().casefold() for s in q.exclude.split(",") if s.strip()]
     output = []
-    for row in store.rows(q.mode == "demo", q.archived, filters):
+    for row in store.rows(q.mode == "demo", q.archived, filters, after, through):
         if q.tracked and row["status"] == "Not applied":
             continue
         if q.contact and not row["email"]:

@@ -8,14 +8,21 @@
 <body>
 <header><div class="wrap navbar">
 <div class="brand"><span class="logo" aria-hidden="true">J</span>Job Finder</div>
-<nav id="tabs" aria-label="Workspace"><button data-tab="search" class="active">Explore</button><button data-tab="tracked">Applications</button><button data-tab="runs">Sync history</button></nav>
+<nav id="tabs" aria-label="Workspace"><button data-tab="search" class="active">Explore</button><button data-tab="tracked">Applications</button><button data-tab="inbox">Inbox</button><button data-tab="runs">Sync history</button></nav>
 <div class="actions"><button id="demo">Try demo</button><button id="settings">Preferences</button></div>
 </div></header>
 <main class="wrap">
 <div class="intro"><div><div class="eyebrow" id="mode">PERSONAL WORKSPACE</div><h1 id="heading">Find your next role</h1></div>
-<div class="actions"><button id="importOpen">Import CSV</button><button class="primary" id="syncOpen">Sync boards ↻</button></div></div>
+<div class="actions"><button id="addOpen">Add job</button><button id="importOpen">Import CSV</button><button class="primary" id="syncOpen">Sync boards ↻</button></div></div>
 <p id="notice" role="status" hidden></p>
-<section id="history" hidden><h2>Recent board refreshes</h2><p>Each board updates independently. A failed refresh preserves its last snapshot.</p><div id="reports"></div></section>
+<section id="inbox" hidden>
+<div class="bar"><h2>Follow-ups</h2><div class="actions"><a id="calendar" href="/api/calendar.ics">Download calendar</a><button id="allDue">All due</button></div></div>
+<div id="dueList"></div>
+<div class="bar"><h2>New matches</h2><button id="refreshInbox">Refresh inbox</button></div>
+<p>Each saved search shows jobs first discovered after you saved it or marked its results as reviewed.</p>
+<div id="messages" aria-live="polite"></div>
+</section>
+<section id="history" hidden><h2>Recent board refreshes</h2><p>Each board updates independently. A failed refresh preserves its last snapshot.</p><p id="scheduleStatus"></p><div id="reports"></div></section>
 <div id="workspace">
 <section class="stats" aria-label="Filtered results">
 <div><span>Matching jobs</span><strong id="total">0</strong></div><div><span>Entry-level</span><strong id="entry">0</strong></div>
@@ -37,7 +44,7 @@
 <label>Work arrangement<select id="workplace"><option value="">Any arrangement</option><option>Remote</option><option>Hybrid</option><option>Onsite</option><option>Unknown</option></select></label>
 <label>Published<select id="window"><option value="any">Any date</option><option value="1h">Last hour</option><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="unknown">Unverified date</option></select></label>
 <label class="tick"><input type="checkbox" id="strict">First publication only</label>
-<label>Source<select id="source"><option value="">All sources</option><option value="greenhouse">Greenhouse</option><option value="ashby">Ashby</option><option value="lever">Lever</option><option value="csv">CSV import</option></select></label>
+<label>Source<select id="source"><option value="">All sources</option><option value="greenhouse">Greenhouse</option><option value="ashby">Ashby</option><option value="lever">Lever</option><option value="csv">CSV import</option><option value="manual">Added manually</option></select></label>
 <label>Exclude from titles<input id="exclude" placeholder="Senior, intern, manager"></label>
 <label>Application status<select id="status"><option value="">All stages</option></select></label>
 <label class="tick"><input type="checkbox" id="profile">Rank by my skills</label>
@@ -66,19 +73,35 @@
 <p>Use “Rank by my skills” to compare these keywords with each listing. Your skills stay in the local database.</p>
 <label>Employer boards, one per line<textarea id="boards" rows="6" placeholder="greenhouse:airbnb&#10;lever:hevodata&#10;ashby:secfix"></textarea></label>
 <p>Use the slug from an employer’s Greenhouse, Lever or Ashby URL. Up to 20 boards per sync.</p>
+<label>Automatic refresh<select id="interval">
+<option value="0">Off</option><option value="30">Every 30 minutes</option><option value="60">Hourly</option>
+<option value="180">Every 3 hours</option><option value="360">Every 6 hours</option>
+<option value="720">Every 12 hours</option><option value="1440">Daily</option></select></label>
+<p>Runs while the local server is on. Review new matches in Inbox.</p>
 <div class="actions"><button id="preset">Add examples</button><button id="savePrefs">Save</button><button id="syncRun" class="primary">Save &amp; sync</button></div>
 <div id="syncReport" role="status"></div></dialog>
+<dialog id="addDialog"><div class="bar"><h2>Track a job from any site</h2><button data-close>Close</button></div>
+<form id="addForm">
+<label>Application link<input type="url" name="apply_url" required maxlength="4096" placeholder="https://…"></label>
+<div class="pair"><label>Company<input name="company" required maxlength="250"></label><label>Job title<input name="title" required maxlength="500"></label></div>
+<label>Location<input name="location" maxlength="500"></label>
+<label>Job description<textarea rows="5" name="description" maxlength="35000" placeholder="Paste the requirements to see eligibility and skills."></textarea></label>
+<p>Use a direct listing link. An existing link opens its original record.</p>
+<button type="submit" class="primary">Add and review</button><p id="addError" role="status"></p>
+</form></dialog>
 <dialog id="importDialog"><div class="bar"><h2>Import a tracker</h2><button data-close>Close</button></div>
 <p>Export one sheet as UTF-8 CSV. Include company, title and apply_url. “Role” and “Direct apply / role link” are also supported. Location and description are optional.</p>
 <input type="file" accept=".csv,text/csv" id="file"><p>Up to 2 MB or 2,000 rows. Existing links are skipped. Status, dates, contacts and private notes are not imported.</p>
 <pre id="preview" role="status"></pre><button class="primary" id="commit" disabled>Import valid rows</button></dialog>
 <dialog id="saveDialog"><div class="bar"><h2>Save this search</h2><button data-close>Close</button></div>
-<label>Name<input id="searchName" maxlength="60" placeholder="Graduate backend roles in India"></label><p>Reusing a name updates its filters.</p><button class="primary" id="confirmSearch">Save filters</button><p id="saveError"></p></dialog>
+<label>Name<input id="searchName" maxlength="60" placeholder="Graduate backend roles in India"></label><p>New listings that match these filters appear in Inbox. Changing a saved search restarts its inbox.</p><button class="primary" id="confirmSearch">Save filters</button><p id="saveError"></p></dialog>
 <dialog id="detail"><div class="bar"><h2 id="title"></h2><button data-close>Close</button></div>
 <p id="meta"></p><div class="summary" id="why"></div>
 <details><summary>Full listing</summary><p id="description"></p></details>
 <details><summary>Recruiting contact and evidence</summary><p id="email"></p></details>
 <div class="pair"><label>Stage<select id="stage"></select></label><label>Follow-up date<input type="date" id="follow"></label></div>
+<div class="actions followActions"><button id="markApplied">Mark applied</button><button id="week">Follow up in 7 days</button><button id="clearFollow">Clear date</button></div>
+<p id="stageHint">Update this record after applying on the employer site. No application is sent here.</p>
 <label>Private notes<textarea maxlength="4000" rows="3" id="notes"></textarea></label>
 <div class="actions"><button class="primary" id="update">Save changes</button><a target="_blank" rel="noopener noreferrer" id="apply">Employer listing ↗</a></div>
 <p id="detailError" role="status"></p><h3>Activity</h3><div id="timeline"></div></dialog>

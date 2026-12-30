@@ -106,16 +106,24 @@ function report(item) {
 async function refresh() {
   clearTimeout(timer);
   const seq = ++sequence;
-  $("workspace").hidden = tab==="runs";
+  $("workspace").hidden = tab==="runs" || tab==="inbox";
+  $("inbox").hidden = tab!=="inbox";
+  $("addOpen").hidden = mode==="demo";
   $("history").hidden = tab!=="runs";
-  $("heading").textContent = {search:"Find your next role",tracked:"Your applications",runs:"Sync history"}[tab];
+  $("heading").textContent = {search:"Find your next role",tracked:"Your applications",inbox:"Your inbox",runs:"Sync history"}[tab];
   $("mode").textContent = tab==="runs" ? "EMPLOYER FEEDS" : mode==="demo" ? "DEMO · FICTIONAL LISTINGS" : "PERSONAL WORKSPACE";
   $("demo").textContent = mode==="demo" ? "Exit demo" : "Try demo";
   for (const button of document.querySelectorAll("[data-tab]")) button.classList.toggle("active", button.dataset.tab===tab);
   try {
+    if (tab==="inbox") {
+      await displayInbox(seq);
+      return;
+    }
     if (tab==="runs") {
-      const runs = await api("runs");
+      const [runs, cfg] = await Promise.all([api("runs"),api("preferences")]);
       if (sequence!==seq) return;
+      $("scheduleStatus").textContent=(cfg.interval ? "Next automatic refresh · "+dateText(cfg.next_sync) : "Automatic refresh is off")+
+        (cfg.last_auto ? " · Last automatic run "+dateText(cfg.last_auto.at)+" · "+cfg.last_auto.summary : "");
       $("reports").replaceChildren(...runs.map(report));
       if (!runs.length) $("reports").append(node("p","No sync attempts yet."));
       return;
@@ -171,6 +179,7 @@ function reset() {
   refresh();
 }
 function chooseTab(next) {
+  inboxName=""; inboxOffset=0;
   tab = next;
   notice();
   reset();
@@ -190,10 +199,10 @@ async function showJob(listing) {
     activeJob = job;
     $("title").textContent = job.title;
     $("meta").textContent = [job.company,job.location,job.employment,dateLabel(job),"First seen "+dateText(job.first_seen)].join(" · ");
-    const b = listing.breakdown;
-    $("why").textContent = "Score "+listing.score+" · experience "+b.experience+" · publication "+b.publication+
+    const b = listing.breakdown || job.breakdown;
+    $("why").textContent = "Score "+(listing.score??job.score)+" · experience "+b.experience+" · publication "+b.publication+
         " · relevance "+b.relevance+". "+job.eligibility_reason+
-        (listing.missing.length ? ". Keywords absent from listing: "+listing.missing.join(", ") : "");
+        (listing.missing?.length ? ". Keywords absent from listing: "+listing.missing.join(", ") : "");
     $("description").textContent = job.description || "See the original listing for details.";
     $("email").textContent = job.email ? job.email+"\n"+job.email_evidence : "No recruiting inbox identified. Use the employer listing.";
     $("stage").value = job.status;
@@ -266,6 +275,7 @@ $("extract").onclick=async()=>{
 };
 $("config").onclose=()=>{ $("resume").value=""; $("suggestions").replaceChildren(); };
 function openConfig() {
+  $("interval").value=String(settings.interval||0);
   $("boards").value=settings.boards.join("\n");
   $("skills").value=settings.skills;
   if (!$("syncRun").disabled) $("syncReport").replaceChildren();
@@ -280,7 +290,7 @@ async function saveConfig(sync) {
   $("syncRun").disabled=$("savePrefs").disabled=true;
   try {
     if (sync && !boards.length) throw new Error("Add at least one employer board.");
-    settings=await api("preferences","PUT",{boards,skills:$("skills").value});
+    settings=await api("preferences","PUT",{boards,skills:$("skills").value,interval:Number($("interval").value)});
     if (sync) {
       $("syncReport").textContent="Fetching employer feeds…";
       const result=await api("sync","POST",{boards});
@@ -362,5 +372,86 @@ if (matchMedia("(max-width:680px)").matches) {
   });
   $("filters").querySelector(".bar").append(expand);
 }
+let inboxName="", inboxOffset=0;
+function showGroup(name="", start=0) {
+  inboxName=name;
+  inboxOffset=start;
+  refresh();
+}
+async function displayInbox(seq) {
+  const params=new URLSearchParams({mode,offset:inboxOffset});
+  if (inboxName) params.set("name",inboxName);
+  const result=await api("inbox?"+params);
+  if (seq!==sequence) return;
+  $("calendar").href="/api/calendar.ics?mode="+mode;
+  $("allDue").textContent="All due ("+result.due_count+")";
+  $("allDue").disabled=!result.due_count;
+  const list=$("dueList");
+  list.replaceChildren();
+  if (!result.due_count) list.append(node("p","No follow-ups due today."));
+  for (const job of result.due) {
+    const row=node("div",undefined,"bar inboxRow");
+    row.append(action(job.title+" · "+job.company,()=>showJob(job),"jobtitle"),
+      node("small",job.status+" · "+job.follow_up));
+    list.append(row);
+  }
+  const container=$("messages");
+  container.replaceChildren();
+  if (inboxName) container.append(action("← All searches",()=>showGroup(),"link"));
+  if (!result.groups.length) container.append(node("p","Save filters in Explore to start watching for matches."));
+  for (const group of result.groups) {
+    const section=node("section",undefined,"watch");
+    const header=node("div",undefined,"bar");
+    header.append(node("h3",group.name+" · "+group.count+" new"));
+    if (group.count) {
+      const read=action("Mark all "+group.count+" reviewed",async()=>{
+        read.disabled=true;
+        try {
+          await api("inbox/read","POST",{name:group.name,through:result.through});
+          showGroup();
+        } catch(error) { read.disabled=false; notice(error.message,true); }
+      });
+      header.append(read);
+    }
+    section.append(header,...group.jobs.map(card));
+    if (!inboxName && group.count>3) section.append(action("See all matches",()=>showGroup(group.name)));
+    if (inboxName && inboxOffset>0) section.append(action("Previous",()=>showGroup(group.name,Math.max(0,inboxOffset-10))));
+    if (inboxName && group.count>inboxOffset+10) section.append(action("Next",()=>showGroup(group.name,inboxOffset+10)));
+    container.append(section);
+  }
+}
+$("allDue").onclick=()=>{
+  tab="search";
+  setFilters({due:true,archived:true,sort:"followup"});
+  refresh();
+};
+$("refreshInbox").onclick=()=>showGroup();
+$("markApplied").onclick=()=>{ $("stage").value="Applied"; };
+$("week").onclick=()=>{
+  const due=new Date();
+  due.setDate(due.getDate()+7);
+  $("follow").value=[due.getFullYear(),String(due.getMonth()+1).padStart(2,"0"),String(due.getDate()).padStart(2,"0")].join("-");
+};
+$("clearFollow").onclick=()=>{ $("follow").value=""; };
+$("addOpen").onclick=()=>{
+  $("addForm").reset();
+  $("addError").textContent="";
+  $("addDialog").showModal();
+};
+$("addForm").onsubmit=async event=>{
+  event.preventDefault();
+  const form=event.currentTarget;
+  const submit=form.querySelector("button");
+  submit.disabled=true;
+  try {
+    const result=await api("capture","POST",Object.fromEntries(new FormData(form)));
+    $("addDialog").close();
+    mode="live";
+    chooseTab("search");
+    notice(result.added?"Listing added. Choose a stage to track it.":"This job is already in your workspace.");
+    await showJob(result);
+  } catch(error) { $("addError").textContent=error.message; }
+  finally { submit.disabled=false; }
+};
 api("preferences").then(value=>{settings=value;loadSaved(value.searches);}).catch(e=>notice(e.message,true));
 refresh();

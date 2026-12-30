@@ -8,7 +8,7 @@ from insights import summarize, extract
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
+from fastapi.responses import Response, FileResponse, StreamingResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -16,6 +16,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from demo import examples
 from exchange import export_csv, parse_csv
 from pipeline import run
+from models import build_job, normalize_link, explain
+from workflow import configure, lifespan_for, inbox, acknowledge, save_watch, calendar
 from search import Search, search
 from sources import validate_board
 from store import Store, Conflict
@@ -34,7 +36,21 @@ class Update(BaseModel):
     follow_up: str | None = Field(default=None, max_length=10)
 
 
+class Capture(BaseModel):
+    company: str = Field(min_length=1, max_length=250)
+    title: str = Field(min_length=1, max_length=500)
+    apply_url: str = Field(min_length=1, max_length=4096)
+    location: str = Field(default="", max_length=500)
+    description: str = Field(default="", max_length=35000)
+
+
+class ReadPosition(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    through: int = Field(ge=0, le=9223372036854775807)
+
+
 class Preferences(BaseModel):
+    interval: Literal[0, 30, 60, 180, 360, 720, 1440] | None = None
     skills: str = Field(default="", max_length=250)
     boards: list[str] = Field(default_factory=list, max_length=20)
 
@@ -50,8 +66,8 @@ class ImportRequest(BaseModel):
 
 
 def create_app(db_path=None, client=None):
-    app = FastAPI(title="Job Finder", version="2.0.0")
     store = Store(db_path or os.getenv("JOBFINDER_DB", str(ROOT/"data/jobs.sqlite3")))
+    app = FastAPI(title="Job Finder", version="3.0.0", lifespan=lifespan_for(store, client))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
     app.mount("/static", StaticFiles(directory=ROOT/"static"), name="static")
 
@@ -110,32 +126,50 @@ def create_app(db_path=None, client=None):
 
     @app.get("/api/preferences")
     def preferences():
-        return {"skills": "", "boards": [], "searches": {}} | store.settings()
+        return {"skills": "", "boards": [], "searches": {}, "interval": 0} | store.settings()
 
     @app.put("/api/preferences")
     def save_preferences(payload: Preferences):
         for board in payload.boards:
             validate_board(board)
-        store.save("boards", list(dict.fromkeys(payload.boards)))
-        store.save("skills", payload.skills.strip())
+        configure(store, list(dict.fromkeys(payload.boards)), payload.skills.strip(), payload.interval)
         return preferences()
 
     @app.post("/api/searches")
     def save_search(payload: Saved):
-        name = payload.name.strip()
-        searches = store.settings().get("searches", {})
-        if not name or (len(searches) >= 30 and name not in searches):
-            raise ValueError("Enter a search name. Maximum 30 saved searches.")
-        searches[name] = payload.filters.model_dump(exclude={"offset", "limit"})
-        store.save("searches", searches)
-        return searches
+        return save_watch(store, payload.name.strip(), payload.filters.model_dump(exclude={"offset", "limit"}))
 
     @app.delete("/api/searches")
     def delete_search(name: str):
-        searches = store.settings().get("searches", {})
-        searches.pop(name, None)
-        store.save("searches", searches)
-        return searches
+        return save_watch(store, name)
+
+    @app.get("/api/inbox")
+    def messages(mode: Literal["live", "demo"]="live", name: str | None=None, offset: int=Query(0, ge=0)):
+        return inbox(store, mode, name, offset)
+
+    @app.post("/api/inbox/read")
+    def mark_read(payload: ReadPosition):
+        acknowledge(store, payload.name, payload.through)
+        return {"ok": True}
+
+    @app.get("/api/calendar.ics")
+    def download_calendar(mode: Literal["live", "demo"]="live"):
+        return Response(calendar(store, mode), media_type="text/calendar",
+                        headers={"Content-Disposition": 'attachment; filename="follow-ups.ics"'})
+
+    @app.post("/api/capture")
+    def capture(payload: Capture):
+        link = normalize_link(payload.apply_url)
+        job = build_job(source="manual", board="local", external_id=link, **payload.model_dump())
+        with store.lock(str(uuid4())):
+            with store.tx() as db:
+                existing = db.execute("SELECT id FROM jobs WHERE sample=0 AND apply_url=?", (link,)).fetchone()
+            if existing:
+                return {"id": existing[0], "added": False}
+            store.sync([job], "manual:local", complete=False, warning="Manually added listing")
+            with store.tx() as db:
+                jid = db.execute("SELECT id FROM jobs WHERE sample=0 AND apply_url=?", (link,)).fetchone()[0]
+            return {"id": jid, "added": True}
 
     @app.post("/api/import")
     def import_data(payload: ImportRequest):
@@ -168,6 +202,7 @@ def create_app(db_path=None, client=None):
         if not item:
             raise HTTPException(404, "Job not found")
         item["apply_url"] = item["original_url"] or item["apply_url"]
+        item.update(explain(item))
         return item
 
     @app.patch("/api/jobs/{job_id}")
