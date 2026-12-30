@@ -1,0 +1,14 @@
+services:
+  job-finder:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - search-data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  search-data:

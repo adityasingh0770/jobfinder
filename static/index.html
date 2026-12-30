@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Job Finder · Search workspace</title>
+<link rel="stylesheet" href="/static/style.css"><script defer src="/static/app.js"></script>
+</head>
+<body>
+<header><div class="wrap navbar">
+<div class="brand"><span class="logo" aria-hidden="true">J</span>Job Finder</div>
+<nav id="tabs" aria-label="Workspace"><button data-tab="search" class="active">Explore</button><button data-tab="tracked">Applications</button><button data-tab="runs">Sync history</button></nav>
+<div class="actions"><button id="demo">Try demo</button><button id="settings">Preferences</button></div>
+</div></header>
+<main class="wrap">
+<div class="intro"><div><div class="eyebrow" id="mode">PERSONAL WORKSPACE</div><h1 id="heading">Find your next role</h1></div>
+<div class="actions"><button id="importOpen">Import CSV</button><button class="primary" id="syncOpen">Sync boards ↻</button></div></div>
+<p id="notice" role="status" hidden></p>
+<section id="history" hidden><h2>Recent board refreshes</h2><p>Each board updates independently. A failed refresh preserves its last snapshot.</p><div id="reports"></div></section>
+<div id="workspace">
+<section class="stats" aria-label="Filtered results">
+<div><span>Matching jobs</span><strong id="total">0</strong></div><div><span>Entry-level</span><strong id="entry">0</strong></div>
+<div><span>Published in 24h</span><strong id="recent">0</strong></div><div><span>Applied or further</span><strong id="applied">0</strong></div>
+<div><span>Follow-ups due</span><strong id="dueCount">0</strong></div>
+</section>
+<div class="searchbar">
+<input id="keyword" aria-label="Search jobs" placeholder="Role, company or skills">
+<input id="location" aria-label="Location" placeholder="Mumbai, Bengaluru, Remote">
+<select id="match" aria-label="Keyword mode"><option value="any">Any keyword</option><option value="all">All keywords</option></select>
+<button id="saveSearch" class="primary">Save search</button></div>
+<div class="layout">
+<aside id="filters">
+<div class="bar"><h2>Filters</h2><button id="reset" class="link">Reset</button></div>
+<label>Saved searches<select id="saved"><option value="">Select a search</option></select></label>
+<button class="link" id="forget" hidden>Remove saved search</button>
+<label>Role<select id="category"><option value="">All categories</option><option>Software</option><option>AI / ML</option><option>Data</option><option>Other</option></select></label>
+<label>Experience signal<select id="level"><option value="">All experience levels</option><option>Entry-level</option><option>Review</option><option>Experienced</option><option>Not full-time</option></select></label>
+<label>Work arrangement<select id="workplace"><option value="">Any arrangement</option><option>Remote</option><option>Hybrid</option><option>Onsite</option><option>Unknown</option></select></label>
+<label>Published<select id="window"><option value="any">Any date</option><option value="1h">Last hour</option><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="unknown">Unverified date</option></select></label>
+<label class="tick"><input type="checkbox" id="strict">First publication only</label>
+<label>Source<select id="source"><option value="">All sources</option><option value="greenhouse">Greenhouse</option><option value="ashby">Ashby</option><option value="lever">Lever</option><option value="csv">CSV import</option></select></label>
+<label>Exclude from titles<input id="exclude" placeholder="Senior, intern, manager"></label>
+<label>Application status<select id="status"><option value="">All stages</option></select></label>
+<label class="tick"><input type="checkbox" id="profile">Rank by my skills</label>
+<label class="tick"><input type="checkbox" id="contact">Recruiting email listed</label>
+<label class="tick"><input type="checkbox" id="due">Follow-ups due</label>
+<label class="tick"><input type="checkbox" id="archived">Include archived roles</label>
+</aside>
+<section id="results">
+<div class="bar"><h2 id="countText">Opportunities</h2><div class="actions">
+<select id="sort" aria-label="Sort results"><option value="rank">Best match</option><option value="published">Latest publication</option><option value="discovered">Recently found</option><option value="followup">Next follow-up</option></select>
+<a id="export" href="/api/export">Export CSV ↓</a></div></div>
+<details id="analysis"><summary>Skills across these results</summary>
+<p id="analysisCount"></p><div id="distribution"></div></details>
+<div id="jobs" aria-live="polite"></div>
+<div class="bar" id="pages"><button id="prev">← Previous</button><span id="pageInfo"></span><button id="next">Next →</button></div>
+</section>
+</div></div>
+<footer>Stored locally · Review employer requirements and publication dates before applying.</footer>
+</main>
+<dialog id="config"><div class="bar"><h2>Search preferences</h2><button data-close>Close</button></div>
+<details><summary>Extract skills from resume text</summary>
+<p>Paste the relevant text here. The local server scans for known skill names and stores only the skills you save.</p>
+<textarea id="resume" rows="4" maxlength="40000" aria-label="Resume text"></textarea>
+<button id="extract">Preview skills</button><p id="suggestions"></p></details>
+<label>My skills<input maxlength="250" id="skills" placeholder="Python, TypeScript, SQL, C++, Docker"></label>
+<p>Use “Rank by my skills” to compare these keywords with each listing. Your skills stay in the local database.</p>
+<label>Employer boards, one per line<textarea id="boards" rows="6" placeholder="greenhouse:airbnb&#10;lever:hevodata&#10;ashby:secfix"></textarea></label>
+<p>Use the slug from an employer’s Greenhouse, Lever or Ashby URL. Up to 20 boards per sync.</p>
+<div class="actions"><button id="preset">Add examples</button><button id="savePrefs">Save</button><button id="syncRun" class="primary">Save &amp; sync</button></div>
+<div id="syncReport" role="status"></div></dialog>
+<dialog id="importDialog"><div class="bar"><h2>Import a tracker</h2><button data-close>Close</button></div>
+<p>Export one sheet as UTF-8 CSV. Include company, title and apply_url. “Role” and “Direct apply / role link” are also supported. Location and description are optional.</p>
+<input type="file" accept=".csv,text/csv" id="file"><p>Up to 2 MB or 2,000 rows. Existing links are skipped. Status, dates, contacts and private notes are not imported.</p>
+<pre id="preview" role="status"></pre><button class="primary" id="commit" disabled>Import valid rows</button></dialog>
+<dialog id="saveDialog"><div class="bar"><h2>Save this search</h2><button data-close>Close</button></div>
+<label>Name<input id="searchName" maxlength="60" placeholder="Graduate backend roles in India"></label><p>Reusing a name updates its filters.</p><button class="primary" id="confirmSearch">Save filters</button><p id="saveError"></p></dialog>
+<dialog id="detail"><div class="bar"><h2 id="title"></h2><button data-close>Close</button></div>
+<p id="meta"></p><div class="summary" id="why"></div>
+<details><summary>Full listing</summary><p id="description"></p></details>
+<details><summary>Recruiting contact and evidence</summary><p id="email"></p></details>
+<div class="pair"><label>Stage<select id="stage"></select></label><label>Follow-up date<input type="date" id="follow"></label></div>
+<label>Private notes<textarea maxlength="4000" rows="3" id="notes"></textarea></label>
+<div class="actions"><button class="primary" id="update">Save changes</button><a target="_blank" rel="noopener noreferrer" id="apply">Employer listing ↗</a></div>
+<p id="detailError" role="status"></p><h3>Activity</h3><div id="timeline"></div></dialog>
+</body></html>
